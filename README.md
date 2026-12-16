@@ -16,28 +16,28 @@ To do it from a PC instead, see the [PC kit](https://github.com/GabrielNeugebaue
 This changes a system partition, at your own risk. Keep the **full ZIP of your current ROM** ready. Never choose "Format data".
 
 ## What you need
-- `adreno6xxKit-recovery-install.zip` and `adreno6xxKit-recovery-UNDO.zip` from [Releases](../../releases).
-- The Adreno `V819.0-[full].zip`. It is Qualcomm's driver, so it is **not** in these zips. Only this exact file is accepted:
-  68988094 bytes, SHA-256 `c1e7831be9c1c877c33e0bd9c6d6f5d5fca4b4b9b31aa999c79a3dd6e37e415c`.
-- Android 15 or newer, ext4 `/vendor`, verified boot off, no A/B slots, about 1.2 GB free in `super`. The zip checks all of this first.
+From [Releases](../../releases):
+- `adreno6xxKit-recovery-install-WITH-819-private.zip`: installs everything. The Adreno 819 driver and Turnip are already inside.
+- `adreno6xxKit-recovery-UNDO.zip`: puts your original `/vendor` back.
+
+Your phone needs Android 15 or newer, an ext4 `/vendor`, verified boot off, no A/B slots and about 1.2 GB free in `super`.
+The zip checks all of this before it switches to the new `/vendor`.
+
+**First, disable any GPU driver module in KernelSU/Magisk.**
 
 ## OrangeFox
-1. Put `V819.0-[full].zip` in `Download`, or on a microSD/USB drive.
-2. Flash `adreno6xxKit-recovery-install.zip`.
+1. Copy both zips to the phone.
+2. Flash `adreno6xxKit-recovery-install-WITH-819-private.zip`.
 3. `DONE`: reboot. `STOPPED`: read the message before you reboot.
 
 If OrangeFox can read internal storage, a copy of your original `/vendor` is also saved in `adreno6xx-backup/`.
 
 ## crDroid recovery
-It cannot read internal storage. Put `V819.0-[full].zip` in the main folder of a microSD/USB drive (not tested yet), or use `adb sideload` (tested),
-which needs the 819 file inside the zip. Make that zip on a Linux PC, for your own phone only:
+1. On the phone: Apply update → Apply from ADB.
+2. On the PC: `adb sideload adreno6xxKit-recovery-install-WITH-819-private.zip`
+3. The zip is not signed by the ROM, so choose **Install anyway**. Wait for `DONE`, then reboot.
 
-1. Clone this repo. Put `V819.0-[full].zip` and `Turnip-26.3.2-system.zip` (from the PC kit's Releases) in `inputs/`.
-2. `./build_zip.py --with-819`
-3. On the phone: Apply update → Apply from ADB. Then: `adb sideload out/adreno6xxKit-recovery-install-WITH-819-private.zip`
-4. The zip is not signed by the ROM, so choose **Install anyway**. Wait for `DONE`, then reboot.
-
-Disable any GPU driver module in KernelSU/Magisk.
+To undo, sideload `adreno6xxKit-recovery-UNDO.zip` the same way.
 
 ## Going back
 Flash `adreno6xxKit-recovery-UNDO.zip`. If that does not work, flash the same full ROM zip again, without wiping.
@@ -52,11 +52,20 @@ The update brings back the stock `/vendor`. Flash the ROM, reboot to recovery ag
 
 The original `/vendor` is never written to. It stays in `super` as `vendor_stock`, and UNDO checks it and switches back. Apps and data are not touched.
 
+## Build the zips yourself
+Only needed to change something. On a Linux PC, clone this repo and put these two files in `inputs/`:
+- `Turnip-26.3.2-system.zip`, from the [PC kit's Releases](https://github.com/GabrielNeugebauer/adreno6xxKit-Mesa-26.3.2-adreno819drivers/releases).
+- `V819.0-[full].zip`: 68988094 bytes, SHA-256 `c1e7831be9c1c877c33e0bd9c6d6f5d5fca4b4b9b31aa999c79a3dd6e37e415c`. Only this exact file is accepted.
+
+Then run `./build_zip.py --with-819`. The zips are written to `out/`.
+Without `--with-819` you get a small zip that looks for `V819.0-[full].zip` in the phone's `Download` folder or on a microSD/USB drive.
+
 ## Other phones
-The zips only accept phones in their list. To try another Adreno 6xx phone: `./build_zip.py --allow "sweet2 codename"`.
+The zips only accept phones in their list. To try another Adreno 6xx phone, build with `./build_zip.py --with-819 --allow "sweet2 codename"`.
 It may not boot. Do this only if you know how to restore your ROM.
 
 ## Source and licenses
 - `update-binary`: the installer. `src/lpswap.c`: the partition table tool.
 - `bin/`: `debugfs`, `e2fsck` and `resize2fs` from e2fsprogs 1.47.2 (GPL-2.0), with the patch in `src/`. Its source is attached to the release, and `src/build.sh` rebuilds the tools.
 - Turnip is part of [Mesa](https://mesa3d.org) (MIT).
+- The Adreno 819 driver files inside the install zip belong to Qualcomm. They are not open source and not covered by the licenses above.
