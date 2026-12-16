@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the recovery zips.   ./build_zip.py [--with-819] [--allow "sweet2 other"]
  install zip : drivers are read from the user's own V819.0 [full] zip found on the phone
- --with-819  : also puts that zip inside, needed for adb sideload. For your own phone; do not share that file.
+ --with-819  : also puts that zip inside (the "full" zip), needed for adb sideload. Those driver files belong to Qualcomm.
  undo zip    : puts the original /vendor back"""
 import argparse, hashlib, importlib.util, os, zipfile
 H = os.path.dirname(os.path.abspath(__file__)); K = H if os.path.exists(os.path.join(H, 'adreno819.py')) else os.path.join(H, '..', 'vendor-build')
@@ -30,4 +30,4 @@ def make(name, mode):
             add('kit/turnip.so', so)
             if a.with_819: add('inputs/V819.0-full.zip', open(drv, 'rb').read(), c=zipfile.ZIP_STORED)
     print(f'{out}  {os.path.getsize(out) / 1e6:.1f} MB')
-make(f'adreno6xxKit-recovery-install{"-WITH-819-private" if a.with_819 else ""}.zip', 'install'); make('adreno6xxKit-recovery-UNDO.zip', 'undo')
+make(f'adreno6xxKit-recovery-install{"-full" if a.with_819 else ""}.zip', 'install'); make('adreno6xxKit-recovery-UNDO.zip', 'undo')

@@ -9,7 +9,7 @@ To do it from a PC instead, see the [PC kit](https://github.com/GabrielNeugebaue
 | | |
 |---|---|
 | Redmi Note 12 Pro 4G (`sweet2`), crDroid 13.1 / Android 17, **crDroid recovery** | Install and UNDO tested on a real phone |
-| **OrangeFox** | Only tested with its tools on a copy of the partitions. **Not flashed in a real one yet** |
+| `sweet2`, **OrangeFox** | Install tested by a community member |
 | A ROM update after installing | Not tested yet |
 | Any other phone | Not tested, and refused by the release zips |
 
@@ -17,7 +17,7 @@ This changes a system partition, at your own risk. Keep the **full ZIP of your c
 
 ## What you need
 From [Releases](../../releases):
-- `adreno6xxKit-recovery-install-WITH-819-private.zip`: installs everything. The Adreno 819 driver and Turnip are already inside.
+- `adreno6xxKit-recovery-install-full.zip`: installs everything. The Adreno 819 driver and Turnip are already inside.
 - `adreno6xxKit-recovery-UNDO.zip`: puts your original `/vendor` back.
 
 Your phone needs Android 15 or newer, an ext4 `/vendor`, verified boot off, no A/B slots and about 1.2 GB free in `super`.
@@ -27,14 +27,14 @@ The zip checks all of this before it switches to the new `/vendor`.
 
 ## OrangeFox
 1. Copy both zips to the phone.
-2. Flash `adreno6xxKit-recovery-install-WITH-819-private.zip`.
+2. Flash `adreno6xxKit-recovery-install-full.zip`.
 3. `DONE`: reboot. `STOPPED`: read the message before you reboot.
 
 If OrangeFox can read internal storage, a copy of your original `/vendor` is also saved in `adreno6xx-backup/`.
 
 ## crDroid recovery
 1. On the phone: Apply update → Apply from ADB.
-2. On the PC: `adb sideload adreno6xxKit-recovery-install-WITH-819-private.zip`
+2. On the PC: `adb sideload adreno6xxKit-recovery-install-full.zip`
 3. The zip is not signed by the ROM, so choose **Install anyway**. Wait for `DONE`, then reboot.
 
 To undo, sideload `adreno6xxKit-recovery-UNDO.zip` the same way.
