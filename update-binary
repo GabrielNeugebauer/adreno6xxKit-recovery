@@ -1,0 +1,172 @@
+#!/system/bin/sh
+# Adreno 6xx kit for recoveries: Adreno 819 OpenGL/OpenCL + Mesa Turnip Vulkan.
+# Developer: @GabrielNeugebauer
+# A NEW copy of /vendor is made in free space of "super", changed and checked there, and only then the
+# partition table is switched to it. The original /vendor is never written to: it stays as "vendor_stock".
+[ -n "$KIT_TEST" ] || export PATH=/system/bin:$PATH
+OUTFD=/proc/self/fd/$2; ZIP="$3"; OLD=vendor_stock; GROW=134217728; MARKER=/etc/adreno819.txt; FS=
+T=${KIT_TMP:-/tmp/adreno6xx}; BK=adreno6xx-backup; B=$T/bin; CHANGED=no
+say() { if [ -n "$KIT_TEST" ]; then echo "$1"; else printf 'ui_print %s\nui_print\n' "$1" >> $OUTFD; fi; echo "[kit] $1" >&2; }
+unl() { [ -z "$FS" ] || { sync; $B/lpswap unmap $FS || return 1; FS=; }; }
+clean() { cd /; unl; rm -rf "$T"; }
+die() { say " "; say "STOPPED: $1"; case $CHANGED in no) say "Your /vendor was not changed.";; stock) say "Your original /vendor is in use.";; esac; clean; exit 1; }
+num() { case "$1" in ''|*[!0-9]*) return 1;; esac; }
+rd() { dd if="$1" bs=4096 count=1 2>/dev/null | od -An -v -t$3 -j$2 -N$4 | tr -d ' \n'; }      # file offset format bytes
+dbg() { "$B/debugfs" -R "$1" "$FS" 2>/dev/null; }
+has() { dbg "stat $1" | grep -q 'Inode:'; }
+sumof() { sha256sum "$1" | cut -d' ' -f1; }
+prop() { sed -n "s/^$1=//p" $T/build.prop | head -n 1; }
+
+rm -rf "$T"; mkdir -p "$T/in" || { say "cannot create $T"; exit 1; }
+unzip -o "$ZIP" 'bin/*' 'kit/*' -d "$T" >/dev/null 2>&1
+[ -f $T/kit/config ] || unzip -o "$ZIP" bin/lpswap bin/debugfs bin/e2fsck bin/resize2fs kit/config kit/files kit/libs kit/turnip.so -d "$T" >/dev/null 2>&1
+[ -f $T/kit/config ] || die "cannot unpack this zip."
+. $T/kit/config        # MODE ALLOW DRV_SIZE DRV_SHA TURNIP_SHA TURNIP_VER
+chmod 755 $B/*; export E2FSPROGS_FAKE_TIME=1230768000
+say "Adreno 6xx kit - $MODE"
+say "Developer: @GabrielNeugebauer"; say " "
+
+# ---- checks: nothing is written
+S=$KIT_TEST
+[ -n "$S" ] || for s in /dev/block/by-name/super /dev/block/bootdevice/by-name/super; do [ -e $s ] && { S=$s; break; }; done
+[ -b "$S" ] || die "this phone has no super partition."
+[ -z "$(getprop ro.boot.slot_suffix)" ] || die "phones with A/B slots are not supported by this zip. Use the PC script."
+$B/lpswap info $S > $T/table || die "the partition table of this phone is not supported."
+$B/lpswap has $S vendor || die "no vendor partition in super."
+cat $T/table >&2
+
+# Writes vendor's first bytes into a free region and opens that copy as device FS. Sets OFF and SIZE (region).
+new_copy() {
+  $B/lpswap dump $S vendor 4096 > $T/sb || die "cannot read /vendor."
+  [ "$(rd $T/sb 1080 x2 2)" = ef53 ] || die "/vendor is not ext4 (EROFS cannot be changed)."
+  BS=$(rd $T/sb 1048 u4 4); BC=$(rd $T/sb 1028 u4 4); num "$BS" && num "$BC" && [ $BS = 2 ] || die "unexpected ext4 layout in /vendor."
+  [ $(( $(rd $T/sb 1124 u4 4) & 16384 )) = 0 ] || die "this /vendor shares blocks between files and cannot be changed safely."
+  FSB=$((BC * 4096)); SIZE=$((FSB + GROW))
+  OFF=$($B/lpswap find $S $SIZE) || die "not enough free space in super for a second /vendor."
+  num "$OFF" || die "bad offset."
+  say "Copying /vendor to free space ($((FSB / 1048576)) MB)..."
+  $B/lpswap copy $S vendor $OFF $FSB || die "the copy of /vendor is not correct."
+  # Only this region is visible to the file system tools; the kernel blocks access to the rest of super.
+  FS=$($B/lpswap map $S $OFF $SIZE) || { FS=; die "cannot open the copy as a device."; }
+}
+# Is the vendor in use now the one made by this kit?
+ours() {
+  FS=$($B/lpswap mapro $S vendor) || { FS=; return 1; }
+  dbg "cat $MARKER" > $T/marker; unl || die "cannot release the device."; grep -q '^recovery-zip$' $T/marker
+}
+# Finds internal storage only if the recovery could decrypt it (encrypted names have no Android folder).
+storage() { for d in /data/media/0 /sdcard; do [ -d $d/Android ] && [ -d $d/DCIM -o -d $d/Download ] && { echo $d; return; }; done; return 1; }
+free_mb() { df -k "$1" 2>/dev/null | tail -n 1 | tr -s ' ' | cut -d' ' -f4 | { read k; echo $((${k:-0} / 1024)); }; }
+[ -n "$KIT_TEST" ] && storage() { [ -n "$KIT_STORE" ] && echo $KIT_STORE; }
+battery() { c=$(cat /sys/class/power_supply/battery/capacity 2>/dev/null); num "$c" && [ $c -lt 30 ] && die "charge the phone to at least 30%."; }
+battery
+
+if [ $MODE = undo ]; then
+  if ! ours; then die "the /vendor in use was not made by this zip, so there is nothing to undo."; fi
+  WANT=$(sed -n 's/^stock-sha256 //p' $T/marker); N=$(sed -n 's/^stock-size //p' $T/marker); num "$N" || die "cannot read the install note."
+  if $B/lpswap has $S $OLD; then
+    say "Checking the original /vendor..."
+    [ "$($B/lpswap dump $S $OLD $N | sha256sum | cut -d' ' -f1)" = "$WANT" ] || die "the saved original is damaged. Flash your ROM zip again instead (no wipe needed)."
+    CHANGED=yes; $B/lpswap restore $S vendor $OLD || die "could not switch the partition table. Do not reboot; flash your ROM zip again."
+  else
+    D=$(storage) && [ -f $D/$BK/vendor-$WANT.img ] || die "the original is not in super and no backup was found. Flash your ROM zip again (no wipe needed)."
+    say "Checking the backup in internal storage..."
+    [ "$(sumof $D/$BK/vendor-$WANT.img)" = "$WANT" ] || die "the backup file is damaged. Flash your ROM zip again."
+    OFF=$($B/lpswap find $S $N) && num "$OFF" || die "not enough free space in super."
+    $B/lpswap write $S $D/$BK/vendor-$WANT.img $OFF $N || die "could not write the backup."
+    CHANGED=yes; $B/lpswap switch $S vendor $OFF $N vendor_819 || die "could not switch the partition table. Do not reboot; flash your ROM zip again."
+    [ "$($B/lpswap dump $S vendor $N | sha256sum | cut -d' ' -f1)" = "$WANT" ] || { $B/lpswap restore $S vendor vendor_819; die "the restored copy was wrong; the 819 /vendor is in use again."; }
+    $B/lpswap remove $S vendor_819
+  fi
+  sync; say " "; say "DONE: your original /vendor is back. Reboot now."; clean; exit 0
+fi
+
+# ---- install
+DRV=
+try() { [ -n "$DRV" ] || { [ -f "$1" ] && [ "$(stat -c %s "$1")" = $DRV_SIZE ] && [ "$(sumof "$1")" = $DRV_SHA ] && DRV="$1"; }; }
+unzip -o "$ZIP" inputs/V819.0-full.zip -d "$T" >/dev/null 2>&1; try $T/inputs/V819.0-full.zip
+if [ -z "$DRV" ]; then
+  for d in "$(dirname "$ZIP")" $(storage) $(storage)/Download $(storage)/Download/Telegram $(storage)/Telegram /sdcard /external_sd /sdcard1 /storage/sdcard1 /usb_otg /usbotg /storage/usbotg; do
+    for z in "$d"/*.zip; do try "$z"; done
+  done
+fi
+[ -n "$DRV" ] || die "the Adreno V819.0 [full] zip was not found. Put it in Download or next to this zip. For adb sideload, add it on a PC first (see README)."
+say "Found the Adreno 819 package"
+while read -r sum src dst; do
+  case $src in turnip.so) mv $T/kit/turnip.so $T/in/turnip.so;; *) unzip -o "$DRV" "$src" -d $T/in >/dev/null 2>&1;; esac
+  [ "$(sumof $T/in/$src)" = $sum ] || die "bad file in the driver package: $src (or not enough memory)"
+done < $T/kit/files
+
+if $B/lpswap has $S $OLD; then
+  if ours; then
+    say "Already installed: going back to the original first"
+    [ "$($B/lpswap dump $S $OLD "$(sed -n 's/^stock-size //p' $T/marker)" | sha256sum | cut -d' ' -f1)" = "$(sed -n 's/^stock-sha256 //p' $T/marker)" ] || die "the saved original is damaged. Flash your ROM zip again first."
+    $B/lpswap restore $S vendor $OLD || die "could not switch the partition table."
+    CHANGED=stock; say "The original /vendor is in use again"
+  else say "Removing an old saved /vendor of a previous ROM"; $B/lpswap remove $S $OLD || die "could not update the partition table."; fi
+fi
+new_copy
+has $MARKER && die "819 was already put here by the PC script. Run './adreno819.py restore' on the PC (or flash the ROM again) first."
+dbg "cat /build.prop" > $T/build.prop; DEV=$(prop ro.product.vendor.device); SDK=$(prop ro.vendor.build.version.sdk)
+case " $ALLOW " in *" $DEV "*) ;; *) die "'$DEV' is not in this zip's list of allowed phones ($ALLOW). See README before adding it.";; esac
+GPU=$(cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null)
+case "$GPU" in *Adreno*6[0-9][0-9]*) ;; '') say "Note: GPU model not readable here; trusting the phone name";; *) die "GPU '$GPU' is not an Adreno 6xx.";; esac
+num "$SDK" && [ $SDK -ge 35 ] || die "needs Android 15 or newer."
+[ "$(prop ro.hardware.egl)" = adreno ] || die "this ROM does not use the Qualcomm OpenGL driver."
+case "$(prop ro.hardware.vulkan)" in adreno|'') ;; *) die "this ROM does not load vulkan.adreno.so.";; esac
+if [ -z "$KIT_TEST" ]; then
+  V=/dev/block/by-name/vbmeta; [ -e $V ] || V=/dev/block/bootdevice/by-name/vbmeta
+  F=$(rd $V 120 x1 4); [ ${#F} = 8 ] && [ $((0x$F & 3)) != 0 ] || die "verified boot is on (or unreadable); a changed /vendor would not boot."
+fi
+has /lib64/egl/libGLESv2_adreno.so && has /lib64/hw/vulkan.adreno.so || die "this ROM keeps its Adreno drivers elsewhere."
+ABIS=lib64; has /lib/egl/libGLESv2_adreno.so && ABIS="lib64 lib"
+for a in $ABIS; do while read -r l; do has /$a/$l || die "this ROM has no $a/$l, which the 819 driver needs."; done < $T/kit/libs; done
+say "Checks passed: $DEV, Android API $SDK, ${GPU:-GPU not readable}"
+
+VSIZE=$($B/lpswap size $S vendor); STOCK=$($B/lpswap dump $S vendor $VSIZE | sha256sum | cut -d' ' -f1); [ ${#STOCK} = 64 ] || die "cannot read /vendor."
+
+say "Writing the new drivers into the copy..."
+$B/e2fsck -fy "$FS" >&2; [ $? -le 1 ] || die "the copy has file system errors."
+$B/resize2fs "$FS" $((SIZE / 4096)) >&2 || die "could not enlarge the copy."
+: > $T/cmds; : > $T/want
+put() { # source destination label
+  has $2 && echo "rm $2" >> $T/cmds
+  printf '%s\n' "write $1 $2" "sif $2 mode 0100644" "sif $2 uid 0" "sif $2 gid 0" "sif $2 mtime @1230768000" "sif $2 atime @1230768000" "sif $2 ctime @1230768000" "ea_set $2 security.selinux u:object_r:$3:s0\\000" >> $T/cmds
+  echo "$(sumof $1) $2 $3" >> $T/want; }
+while read -r sum src dst; do case "$ABIS $dst" in "lib64 /lib/"*) ;; *) put $T/in/$src $dst same_process_hal_file;; esac; done < $T/kit/files
+if has /etc/public.libraries.txt; then
+  dbg "cat /etc/public.libraries.txt" | grep -v libOpenCL | grep . > $T/publib; printf 'libOpenCL.so\nlibOpenCL_adreno.so\n' >> $T/publib
+  put $T/publib /etc/public.libraries.txt vendor_configs_file; fi
+X=/etc/permissions/android.hardware.vulkan.version.xml
+if has $X; then
+  dbg "cat $X" > $T/vk0; v=$(sed -n 's/.*android\.hardware\.vulkan\.version" *version="\([0-9]*\)".*/\1/p' $T/vk0)
+  if num "$v" && [ $v -lt 4206592 ]; then sed "s/\(android\.hardware\.vulkan\.version\" *version=\"\)[0-9]*/\14206592/" $T/vk0 > $T/vk; put $T/vk $X vendor_configs_file; fi; fi
+printf '%s\n' recovery-zip "Adreno 819.0 + Turnip (Mesa $TURNIP_VER)" "stock-size $VSIZE" "stock-sha256 $STOCK" > $T/note; put $T/note $MARKER vendor_configs_file
+$B/debugfs -w -f $T/cmds "$FS" > $T/dbg.log 2>&1; grep -v '^debugfs: ' $T/dbg.log | grep -iE 'no space|could not|not found|error|fail|invalid|unknown|usage' >&2 && die "writing the drivers failed."
+$B/e2fsck -fyD "$FS" >&2; [ $? -le 1 ] || die "file system check failed."
+sync; $B/e2fsck -fn "$FS" >&2 || die "file system check failed."
+
+unl && echo 3 > /proc/sys/vm/drop_caches; [ -z "$FS" ] && FS=$($B/lpswap map $S $OFF $SIZE) || die "cannot reopen the copy."     # read back from storage, not memory
+say "Checking every written file..."
+while read -r sum dst label; do
+  rm -f $T/out; dbg "dump $dst $T/out" >/dev/null; [ "$(sumof $T/out)" = $sum ] || die "wrong content: $dst"
+  dbg "stat $dst" > $T/st; grep -q 'Type: regular  *Mode:  *0644 ' $T/st && grep -qE 'User: +0 +Group: +0 ' $T/st && grep -q "security.selinux.*u:object_r:$label:s0" $T/st || die "wrong permissions: $dst"
+done < $T/want; rm -f $T/out
+
+D=$(storage)
+if [ -z "$D" ]; then say "Internal storage is not readable here: the original is kept only inside super"
+elif [ -f $D/$BK/vendor-$STOCK.img ] && [ "$(sumof $D/$BK/vendor-$STOCK.img)" = $STOCK ]; then say "Backup already in internal storage"
+elif [ $(free_mb $D) -lt $((VSIZE / 1048576 + 1024)) ]; then say "Not enough internal storage for a backup file: the original is kept only inside super"
+else
+  say "Saving a backup to internal storage/$BK..."; mkdir -p $D/$BK; f=$D/$BK/vendor-$STOCK.img
+  $B/lpswap dump $S vendor $VSIZE > $f.part && sync && [ "$(sumof $f.part)" = $STOCK ] && mv $f.part $f || { rm -f $f.part; say "Backup file failed: the original is kept only inside super"; }
+  chown -R 1023:1023 $D/$BK 2>/dev/null; chmod 775 $D/$BK
+fi
+
+unl || die "cannot release the copy."
+say "Switching to the new /vendor..."
+$B/lpswap switch $S vendor $OFF $SIZE $OLD || { $B/lpswap info $S >&2; CHANGED=yes; die "could not switch the partition table. Do not reboot; flash your ROM zip again (no wipe)."; }
+sync; ours || { $B/lpswap restore $S vendor $OLD; die "the new /vendor did not read back; switched back to the original."; }
+say " "; say "DONE: Adreno 819.0 OpenGL + Turnip $TURNIP_VER. Reboot now."
+say "Disable any GPU driver module (KernelSU/Magisk)."; say "To go back: flash the UNDO zip. Flash this again after each ROM update."
+clean; exit 0

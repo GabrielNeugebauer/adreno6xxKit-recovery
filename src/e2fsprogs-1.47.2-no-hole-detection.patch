@@ -1,0 +1,36 @@
+--- a/misc/create_inode.c
++++ b/misc/create_inode.c
+@@ -482,7 +482,7 @@
+ 	return err;
+ }
+ 
+-#if defined(SEEK_DATA) && defined(SEEK_HOLE)
++#if 0 /* kit: hole detection is wrong on some f2fs phones; read every byte */
+ static errcode_t try_lseek_copy(ext2_filsys fs, int fd, struct stat *statbuf,
+ 				ext2_file_t e2_file, char *buf, char *zerobuf)
+ {
+@@ -517,7 +517,7 @@
+ }
+ #endif /* SEEK_DATA and SEEK_HOLE */
+ 
+-#if defined(FS_IOC_FIEMAP)
++#if 0 /* kit: see above */
+ static errcode_t try_fiemap_copy(ext2_filsys fs, int fd, ext2_file_t e2_file,
+ 				 char *buf, char *zerobuf)
+ {
+@@ -597,13 +597,13 @@
+ 	if (err)
+ 		goto out;
+ 
+-#if defined(SEEK_DATA) && defined(SEEK_HOLE)
++#if 0 /* kit: hole detection is wrong on some f2fs phones; read every byte */
+ 	err = try_lseek_copy(fs, fd, statbuf, e2_file, buf, zerobuf);
+ 	if (err != EXT2_ET_UNIMPLEMENTED)
+ 		goto out;
+ #endif
+ 
+-#if defined(FS_IOC_FIEMAP)
++#if 0 /* kit: see above */
+ 	err = try_fiemap_copy(fs, fd, e2_file, buf, zerobuf);
+ 	if (err != EXT2_ET_UNIMPLEMENTED)
+ 		goto out;
