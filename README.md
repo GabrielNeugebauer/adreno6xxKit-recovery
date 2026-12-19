@@ -10,7 +10,7 @@ To do it from a PC instead, see the [PC kit](https://github.com/GabrielNeugebaue
 |---|---|
 | Redmi Note 12 Pro 4G (`sweet2`), crDroid 13.1 / Android 17, **crDroid recovery** | Install and UNDO tested on a real phone |
 | `sweet2`, **OrangeFox** | Install tested by a community member |
-| Redmi Note 10 Pro (`sweet`) | Accepted since V1.1, not tested yet |
+| Redmi Note 10 Pro (`sweet`) | Accepted since V1.1, not tested yet. Needs a ROM with an ext4 `/vendor`: crDroid for Android 17 is set to build it as EROFS on `sweet`, which the zip refuses |
 | A ROM update after installing | Not tested yet |
 | Any other phone | Not tested, and refused by the release zips |
 
