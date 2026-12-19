@@ -10,6 +10,7 @@ To do it from a PC instead, see the [PC kit](https://github.com/GabrielNeugebaue
 |---|---|
 | Redmi Note 12 Pro 4G (`sweet2`), crDroid 13.1 / Android 17, **crDroid recovery** | Install and UNDO tested on a real phone |
 | `sweet2`, **OrangeFox** | Install tested by a community member |
+| Redmi Note 10 Pro (`sweet`) | Accepted since V1.1, not tested yet |
 | A ROM update after installing | Not tested yet |
 | Any other phone | Not tested, and refused by the release zips |
 
@@ -61,7 +62,7 @@ Then run `./build_zip.py --with-819`. The zips are written to `out/`.
 Without `--with-819` you get a small zip that looks for `V819.0-[full].zip` in the phone's `Download` folder or on a microSD/USB drive.
 
 ## Other phones
-The zips only accept phones in their list. To try another Adreno 6xx phone, build with `./build_zip.py --with-819 --allow "sweet2 codename"`.
+The zips only accept phones in their list. To try another Adreno 6xx phone, build with `./build_zip.py --with-819 --allow "sweet2 sweet codename"`.
 It may not boot. Do this only if you know how to restore your ROM.
 
 ## Source and licenses

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the recovery zips.   ./build_zip.py [--with-819] [--allow "sweet2 other"]
+"""Build the recovery zips.   ./build_zip.py [--with-819] [--allow "sweet2 sweet other"]
  install zip : drivers are read from the user's own V819.0 [full] zip found on the phone
  --with-819  : also puts that zip inside (the "full" zip), needed for adb sideload. Those driver files belong to Qualcomm.
  undo zip    : puts the original /vendor back"""
@@ -7,7 +7,7 @@ import argparse, hashlib, importlib.util, os, zipfile
 H = os.path.dirname(os.path.abspath(__file__)); K = H if os.path.exists(os.path.join(H, 'adreno819.py')) else os.path.join(H, '..', 'vendor-build')
 s = importlib.util.spec_from_file_location('kit', os.path.join(K, 'adreno819.py')); kit = importlib.util.module_from_spec(s); s.loader.exec_module(kit)
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-p.add_argument('--with-819', action='store_true'); p.add_argument('--allow', default='sweet2'); a = p.parse_args()
+p.add_argument('--with-819', action='store_true'); p.add_argument('--allow', default='sweet2 sweet'); a = p.parse_args()
 drv, tur, so, ver = kit.find_inputs(); sha = lambda b: hashlib.sha256(b).hexdigest()
 if kit.sha(drv) != kit.DRV_SHA: kit.die('not the tested 819 zip.')
 files, libs = [f'{sha(so)} turnip.so /lib64/hw/vulkan.adreno.so'], set()
