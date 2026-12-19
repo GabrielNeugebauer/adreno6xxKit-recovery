@@ -1,6 +1,5 @@
 __pycache__/
 out/
-inputs/*.zip
 inputs/819-url.txt
 builds/
 
